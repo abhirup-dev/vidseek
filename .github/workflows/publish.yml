@@ -1,0 +1,66 @@
+name: Publish npm packages
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check packages without publishing
+        type: boolean
+        default: true
+        required: true
+permissions:
+  contents: read
+concurrency: npm-release
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bun test
+      - name: Build and verify release archives
+        run: |
+          set -eu
+          version=$(./vidseek --version)
+          if [ "${{ inputs.dry_run }}" = false ]; then
+            test "$GITHUB_REF" = "refs/tags/v$version"
+          fi
+          bun packages.ts dist/node_modules
+          mkdir -p dist/release
+          for pkg in dist/node_modules/vidseek dist/node_modules/@vidseek/*; do
+            (cd "$pkg" && npm pack --ignore-scripts --pack-destination "$GITHUB_WORKSPACE/dist/release")
+          done
+          for archive in dist/release/*.tgz; do
+            npm publish "$archive" --dry-run --ignore-scripts --access public
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: dist/release/*.tgz
+  publish:
+    needs: verify
+    if: ${{ !inputs.dry_run && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: release
+      - name: Publish core before scoped adapters using npm trusted publishing
+        run: |
+          set -eu
+          for archive in release/vidseek-[0-9]*.tgz release/vidseek-[a-z]*.tgz; do
+            npm publish "$archive" --ignore-scripts --access public
+          done
