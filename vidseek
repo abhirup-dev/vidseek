@@ -1,0 +1,10 @@
+#!/bin/sh
+# Also support SSH sessions that haven't activated mise. 2026-12-24.
+set -eu
+here=$(dirname "$(realpath "$0")")
+if command -v bun >/dev/null 2>&1; then exec bun "$here/watch.ts" "$@"; fi
+for runtime in "$HOME/.bun/bin/bun" "$HOME/.local/share/mise/installs/bun/latest/bin/bun" "$HOME/.local/bin/bun"; do
+  if [ -x "$runtime" ]; then exec "$runtime" "$here/watch.ts" "$@"; fi
+done
+printf '%s\n' 'error: Bun was not found' 'help: Run vidseek with Bun 1.5 on PATH'
+exit 1
